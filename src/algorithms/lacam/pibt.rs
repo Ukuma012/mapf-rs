@@ -98,7 +98,32 @@ impl<'a> Generator<'a> {
         let mut cand = [VertexId(0); MAX_ACTIONS];
         cand[..k].copy_from_slice(actions);
         self.rng.shuffle(&mut cand[..k]);
-        cand[..k].sort_by_key(|&v| dist.get(goal, v));
+
+        let mut adjacent = [AgentId(0); MAX_ACTIONS];
+        let mut num_adjacent = 0;
+        for &u in graph.neighbors(v_now) {
+            if let Some(aj) = self.occupied_now[u.index()] {
+                adjacent[num_adjacent] = aj;
+                num_adjacent += 1;
+            }
+        }
+        let mut keyed = [(VertexId(0), dist.get(goal, v_now), 0usize); MAX_ACTIONS];
+        for i in 0..k {
+            let v = cand[i];
+            let mut hindrance = 0;
+            for &aj in &adjacent[..num_adjacent] {
+                let v_j = q_from[aj.index()];
+                let g_j = self.goals[aj.index()];
+                if v_j != v && dist.get(g_j, v) < dist.get(g_j, v_j) {
+                    hindrance += 1;
+                }
+            }
+            keyed[i] = (v, dist.get(goal, v), hindrance);
+        }
+        keyed[..k].sort_by_key(|&(_, d, h)| (d, h));
+        for i in 0..k {
+            cand[i] = keyed[i].0;
+        }
 
         let swap_agent = self.swap_partner(ai, cand[0], q_from, q_to, dist);
         if swap_agent.is_some() {
