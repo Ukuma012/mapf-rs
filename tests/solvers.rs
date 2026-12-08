@@ -124,6 +124,25 @@ fn lacam_star_is_never_worse_than_lacam() {
 }
 
 #[test]
+fn lacam_dist_init_does_not_change_the_solution() {
+    let g = map();
+    for k in [10, 100, 400] {
+        let instance = Instance::from_scen_file(g.clone(), SCEN, k).unwrap();
+        let solve = |dist_init| {
+            let options = lacam::Options {
+                dist_init,
+                ..Default::default()
+            };
+            lacam::solve_with(&instance, 1, &dl(), &options).expect("lacam should solve")
+        };
+        let lazy = solve(lacam::DistInit::Lazy);
+        let parallel = solve(lacam::DistInit::Parallel);
+        assert_eq!(lazy.validate(&instance), Ok(()), "k={k}");
+        assert_eq!(lazy.configs(), parallel.configs(), "k={k}");
+    }
+}
+
+#[test]
 fn lacam_is_deterministic_for_a_seed() {
     let g = map();
     let instance = Instance::from_scen_file(g, SCEN, 100).unwrap();

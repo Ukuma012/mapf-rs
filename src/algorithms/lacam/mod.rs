@@ -16,6 +16,28 @@ use pibt::Generator;
 
 use crate::base::{AgentId, Config, Deadline, DistTable, Graph, Instance, Rng, Solution, VertexId};
 
+/// How LaCAM builds its goal-distance table.
+///
+/// Both give the same distances, so the search itself is unaffected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DistInit {
+    /// A full BFS per goal up front, spread over all available cores.
+    #[default]
+    Parallel,
+    /// BFS on demand on the calling thread, expanding only as far as the
+    /// search asks. Prefer this when the caller already runs many solves in
+    /// parallel.
+    Lazy,
+}
+
+/// Settings for [`solve_with`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Options {
+    /// Run LaCAM*: keep improving the solution until the deadline.
+    pub star: bool,
+    pub dist_init: DistInit,
+}
+
 /// Agent priority: how many timesteps it has spent away from its goal, then
 /// its distance from the goal in the initial configuration.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -63,12 +85,16 @@ struct LaCAM<'a> {
 }
 
 impl<'a> LaCAM<'a> {
-    fn new(instance: &'a Instance, seed: u64, star: bool) -> Self {
+    fn new(instance: &'a Instance, seed: u64, options: &Options) -> Self {
         let graph = instance.graph();
+        let dist = match options.dist_init {
+            DistInit::Parallel => DistTable::new_parallel(graph, instance.goals()),
+            DistInit::Lazy => DistTable::new(graph),
+        };
         Self {
             graph,
             goals: instance.goals(),
-            dist: DistTable::new_parallel(graph, instance.goals()),
+            dist,
             generator: Generator::new(graph, instance.goals(), seed),
             rng: Rng::new(seed),
             h_nodes: Vec::new(),
@@ -76,7 +102,7 @@ impl<'a> LaCAM<'a> {
             open: VecDeque::new(),
             explored: HashMap::new(),
             h_goal: None,
-            star,
+            star: options.star,
         }
     }
 
@@ -299,10 +325,24 @@ impl<'a> LaCAM<'a> {
 
 /// Runs LaCAM and returns the first solution found.
 pub fn solve(instance: &Instance, seed: u64, deadline: &Deadline) -> Option<Solution> {
-    LaCAM::new(instance, seed, false).solve(instance.starts(), deadline)
+    solve_with(instance, seed, deadline, &Options::default())
 }
 
 /// Runs LaCAM*, which keeps improving the solution until the deadline.
 pub fn solve_star(instance: &Instance, seed: u64, deadline: &Deadline) -> Option<Solution> {
-    LaCAM::new(instance, seed, true).solve(instance.starts(), deadline)
+    let options = Options {
+        star: true,
+        ..Options::default()
+    };
+    solve_with(instance, seed, deadline, &options)
+}
+
+/// Runs LaCAM (or LaCAM*, with [`Options::star`]) with explicit settings.
+pub fn solve_with(
+    instance: &Instance,
+    seed: u64,
+    deadline: &Deadline,
+    options: &Options,
+) -> Option<Solution> {
+    LaCAM::new(instance, seed, options).solve(instance.starts(), deadline)
 }
